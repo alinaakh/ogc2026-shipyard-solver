@@ -1,18 +1,16 @@
 # The Grand Shipyard Puzzle: OGC 2026 Solver
 
-**🥉 3rd Place out of 958 teams — Optimization Grand Challenge 2026**
+**3rd Place out of 958 teams, Optimization Grand Challenge 2026**
 
 Organized by **LG CNS** and the **Korean Institute of Industrial Engineers (KIIE)** | Team *Issyk Cool*
 
 This repository presents our optimization solver for a real-world shipyard scheduling and spatial packing problem introduced in the Optimization Grand Challenge 2026.
 
-The solver jointly determines the bay assignment, orientation, spatial position, entry date, and exit date of each ship block. It handles instances containing 100–250 irregularly shaped, multi-layer blocks under strict computational time limits of 60–900 seconds on four CPU cores.
+The solver jointly determines the bay assignment, orientation, spatial position, entry date, and exit date of each ship block. It handles instances containing 100 to 250 irregularly shaped, multi-layer blocks under strict computational time limits of 60 to 900 seconds on four CPU cores.
 
 Our approach combines failure-aware Large Neighborhood Search (LNS), conservative raster-based geometry, evolutionary search, and mathematical optimization.
 
-📄 [**Technical Report (PDF)**](https://github.com/alinaakh/ogc2026-shipyard-solver/blob/main/report/OGC2026_TechReport.pdf)
-
----
+[**Technical Report (PDF)**](https://github.com/alinaakh/ogc2026-shipyard-solver/blob/main/report/OGC2026_TechReport.pdf)
 
 ## The Problem
 
@@ -105,7 +103,7 @@ By reinserting difficult blocks earlier, the solver can identify unsuccessful re
 Together, these mechanisms achieved:
 
 - A reduction in the average number of insertions performed before an aborted repair from **10.6 to 3.6**.
-- **1.8× more LNS iterations** under the same insertion budget.
+- **1.8 times more LNS iterations** under the same insertion budget.
 - A **13.31% improvement in objective value** across 48 paired experimental runs, with 44 wins, 3 losses, and 1 tie.
 
 <p align="center"><img src="assets/failure_aware_lns.png" width="760" alt="Failure-aware LNS ablation results"></p>
