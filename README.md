@@ -14,7 +14,21 @@ For every block we have to decide which bay it goes to, how it is rotated, where
 - the crane can lower each block in and lift it out vertically without hitting anything, which means the order of moves within a day matters
 - each block enters after its release date and stays at least its processing time
 
-The objective is a weighted sum of three things: total tardiness against due dates, workload imbalance between bays, and how far blocks are from their preferred bays. Instances have 100 to 250 blocks and 2 to 4 bays. The solver gets 4 CPU cores and a time limit between 1 and 15 minutes, and a crash or an infeasible answer scores worse than any valid one.
+The objective is a weighted sum of three things: total tardiness against due dates, workload imbalance between bays, and how far blocks are from their preferred bays:
+
+$$
+\min \; w_1 Z_1 + w_2 Z_2 + w_3 Z_3
+$$
+
+$$
+Z_1 = \sum_{i \in N} \max\left(0,\ \mathrm{EXIT}_i - D_i\right), \qquad
+Z_2 = \max_{j_1 \neq j_2} \left| u_{j_1} \sum_{i \in N(j_1)} L_i \;-\; u_{j_2} \sum_{i \in N(j_2)} L_i \right|, \qquad
+Z_3 = \sum_{j \in M} \sum_{i \in N(j)} \left( S_i^{\max} - S_{ij} \right)
+$$
+
+Here $D_i$ is the due date of block $i$, $L_i$ its workload, $S_{ij}$ its preference score for bay $j$, $N(j)$ the set of blocks assigned to bay $j$, and $u_j$ is the average bay area divided by the area of bay $j$.
+
+Instances have 100 to 250 blocks and 2 to 4 bays. The solver gets 4 CPU cores and a time limit between 1 and 15 minutes, and a crash or an infeasible answer scores worse than any valid one.
 
 ## How the solver works
 
