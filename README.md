@@ -44,7 +44,7 @@ Solutions are evaluated on hidden instances under strict time limits. Infeasible
 
 ## Solver Architecture
 
-<p align="center"><img src="assets/architecture.png" width="820" alt="Solver architecture diagram"></p>
+<p align="center"><img src="assets/architecture.png" width="100%" alt="Solver architecture diagram"></p>
 
 The solver integrates several complementary optimization techniques within a unified geometric search framework. Rather than switching between independent solvers, we adapt the search configuration to the characteristics of each instance.
 
@@ -105,8 +105,6 @@ Together, these mechanisms achieved:
 - A reduction in the average number of insertions performed before an aborted repair from **10.6 to 3.6**.
 - **1.8 times more LNS iterations** under the same insertion budget.
 - A **13.31% improvement in objective value** across 48 paired experimental runs, with 44 wins, 3 losses, and 1 tie.
-
-<p align="center"><img src="assets/failure_aware_lns.png" width="760" alt="Failure-aware LNS ablation results"></p>
 
 ### Three-Valued Conservative Raster Geometry
 
