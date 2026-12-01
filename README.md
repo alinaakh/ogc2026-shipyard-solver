@@ -1,110 +1,102 @@
-# The Grand Shipyard Puzzle: OGC 2026 Solver
+# OGC 2026 Shipyard Solver
 
-**🥉 3rd Place, Optimization Grand Challenge 2026**, organized by **LG CNS** and the **Korean Institute of Industrial Engineers (KIIE)**. Team *Issyk Cool*.
+This is our solver for the Optimization Grand Challenge 2026, organized by LG CNS and the Korean Institute of Industrial Engineers (KIIE). Our team, Issyk Cool, won 3rd place.
 
-This solver handles the spatial block-scheduling problem posed by the competition. Each instance comes from a real shipyard. For every ship block, the solver picks a bay, an orientation, an integer position, and the days the block enters and leaves. It does this for 100–250 irregular, multi-layer blocks under a hard wall-clock limit (60–900 s on 4 cores).
-
-📄 **[Technical report (PDF)](report/OGC2026_TechReport.pdf)**
-
----
+The full write-up is in the [technical report](report/OGC2026_TechReport.pdf).
 
 ## The problem
 
-Ship blocks are 3-D objects built from stacked, non-convex polygonal layers. They must be packed into rectangular bays over time:
+The competition problem comes from shipbuilding. A ship is built from large structural blocks, and each block is assembled inside a rectangular workspace called a bay. Blocks have irregular 3D shapes, made of several stacked polygon layers, and several blocks share the same bay at the same time.
 
-- **Geometry.** Blocks present in the same bay on the same day may not overlap at any shared layer level. Boundaries may touch.
-- **Crane access.** Every entry and exit is a vertical lift. A block's layer *l* must clear every other block's layers at level ≥ *l*, so the **order** of same-day operations matters.
-- **Time.** Each block has a release date, a processing time, and a due date. A block may need to stay past its processing time if other blocks are in the way.
+For every block we have to decide which bay it goes to, how it is rotated, where exactly it sits, and on which days it enters and leaves. A solution is only valid if:
 
-The objective to minimize is
+- blocks that are in the same bay on the same day do not overlap on any layer (touching edges is allowed)
+- the crane can lower each block in and lift it out vertically without hitting anything, which means the order of moves within a day matters
+- each block enters after its release date and stays at least its processing time
 
-$$\min\; w_1 \underbrace{\textstyle\sum_i \max(0,\ \text{EXIT}_i - D_i)}_{\text{tardiness}} \;+\; w_2 \underbrace{\max_{j_1\neq j_2}\Big|u_{j_1}\!\!\sum_{i\in j_1}\!L_i - u_{j_2}\!\!\sum_{i\in j_2}\!L_i\Big|}_{\text{workload imbalance}} \;+\; w_3 \underbrace{\textstyle\sum_i (S_i^{\max}-S_{i,\text{bay}(i)})}_{\text{preference loss}}$$
+The objective is a weighted sum of three things: total tardiness against due dates, workload imbalance between bays, and how far blocks are from their preferred bays. Instances have 100 to 250 blocks and 2 to 4 bays. The solver gets 4 CPU cores and a time limit between 1 and 15 minutes, and a crash or an infeasible answer scores worse than any valid one.
 
-Results are scored on hidden instances. An infeasible or timed-out run scores worse than any feasible one.
-
-## Approach
+## How the solver works
 
 <p align="center"><img src="assets/architecture.png" width="820" alt="Solver architecture"></p>
 
-The solver is one geometric search engine, wrapped in layers that steer it but can never make the result worse:
+At the core is a single search engine: a greedy construction followed by a ruin-and-recreate large neighbourhood search (LNS). Everything else is built around it.
 
-1. **Profile → knob vector.** A millisecond classifier maps two instance statistics (peak space-time utilization, median processing time) to a *parameter vector* for a single engine, instead of choosing between engines. Knob vectors compose; engine indices do not.
-2. **Relaxations that steer.** CP-SAT bay-assignment and day-level relaxations, plus an optional global MIP, bias which moves get proposed. A CP-SAT assignment model also gives a **certified lower bound** on any zero-tardiness schedule.
-3. **Four-island search.** Each core runs greedy construction followed by ruin-and-recreate LNS (simulated annealing / LAHC acceptance, ten destroy operators). Two islands use a **BRKGA** to search over the construction order.
-4. **Exact polish.** With geometry frozen, CP-SAT re-times entry days one bay at a time. A change is committed only after exact re-verification.
-5. **Certification.** The output is checked twice, by the official checker and by an independent exact-integer oracle. If either check fails, a bounded repair runs, then a guaranteed-feasible fallback. Every run in the final round returned a valid solution.
+1. First, the solver looks at two cheap statistics of the instance (how crowded the bays get over time and the median processing time) and uses them to set the engine's parameters. We found this worked better than keeping several separate solvers and picking one.
+2. Next, it solves a few geometry-free models with CP-SAT: one for bay assignment and one for entry days. These don't decide anything directly. They only guide which moves the search tries. The assignment model also gives a proven lower bound for schedules with zero tardiness, which told us how much room for improvement each instance had.
+3. Four search islands then run in parallel, one per core. They share the same engine but use different acceptance rules and guidance, and two of them use a genetic algorithm (BRKGA) to search over the order in which blocks are placed during construction.
+4. After the search, the best solution's positions are frozen and CP-SAT re-optimizes the entry days bay by bay. A change is kept only if it passes exact re-checking.
+5. Finally, the result is verified by the official checker and by our own independent checker. If something fails, the solver repairs it or falls back to a simple solution that is always feasible. In the final round all 8 instances came back valid.
 
-### Key ideas
+### Main ideas
 
-**Failure-aware LNS (the main contribution).** Profiling showed that 2 of 3 repair attempts aborted, on average ~70 % of the way through reinsertion, so most of the work was thrown away. We added two bookkeeping mechanisms:
-- **Fail-fast repair order.** Removed blocks are reinserted most-critical first. Criticality is an online, decaying count of the aborts each block caused. It is backed by cheap proxies: how many bays admit the block, how much slack its time window has, and how much space it blocks.
-- **Learned ruin size.** Multiplicative weights over destroy sizes replace a hand-picked range.
+**Failure-aware LNS.** When we profiled the search, we found that about two out of three repair attempts failed, usually around 70% of the way through reinserting the removed blocks. All the work done before the failure was wasted. We fixed this in two ways. First, we reinsert the blocks most likely to fail first, so a bad repair fails early and cheaply. "Likely to fail" is tracked by counting how often each block recently caused a failure, plus simple signals like how few bays it fits in and how tight its time window is. Second, instead of picking the number of removed blocks from a fixed range, the solver learns which sizes tend to lead to accepted moves.
 
-Together, these cut the insertions built before an abort from 10.6 to 3.6, gave **1.8× more LNS iterations** at the same insertion budget, and improved the objective by **−13.31 %** (44 wins / 3 losses over 48 paired runs).
+Together these cut the average work done before a failure from 10.6 to 3.6 insertions, gave about 1.8 times more LNS iterations in the same budget, and improved the objective by 13.31% (better on 44 of 48 paired runs).
 
-<p align="center"><img src="assets/failure_aware_lns.png" width="760" alt="Failure-aware LNS ablation"></p>
+<p align="center"><img src="assets/failure_aware_lns.png" width="760" alt="Failure-aware LNS results"></p>
 
-**Three-valued conservative raster geometry.** Each layer polygon is clipped to two cell sets: *outer* cells (touched) and *inner* cells (fully covered). A placement probe is then *certainly free*, *certainly blocked*, or *uncertain*. Only the uncertain cases go to an exact triangle test on scaled integers, and they are rare: **96.6 %** of probes are settled by integer grid arithmetic alone. Every uncertain case resolves toward "blocked", so the shortcut never admits an infeasible placement. All hot paths are Numba-compiled bit-grid kernels with no floating-point comparisons on the decision path.
+**Fast and exact geometry.** Positions are integers and the bays are small, so we work on a grid. Each polygon layer is stored as two sets of cells: cells it touches at all, and cells it covers completely. With these, most placement checks can be answered by grid lookups alone: the spot is clearly free, or clearly blocked. Only the few unclear cases near polygon edges go to an exact triangle overlap test. In our measurements 96.6% of checks never needed the exact test. Since coordinates have at most four decimals, the exact test runs on scaled integers, so there are no floating point rounding issues. The heavy code is compiled with Numba.
 
-<p align="center"><img src="assets/raster_geometry.png" width="560" alt="Three-valued raster"></p>
+<p align="center"><img src="assets/raster_geometry.png" width="560" alt="Grid-based geometry check"></p>
 
-**Deterministic experimental methodology.** The search reads the wall clock in three places, so a timed A/B test is *biased* by machine load, not merely noisy. We replaced the wall clock with a deterministic insertion budget and ran a provably-null arm in every experiment. This brought the noise floor to exactly 0.00 % and showed that **five mechanisms** a timed A/B had "confirmed" did nothing. The report documents every negative result in full, with measured effects.
+**Careful experiments.** The search adjusts itself based on elapsed time, so comparing two versions by wall-clock time gave misleading results whenever the machine was busy. We switched to a fixed budget of insertions and always ran a control arm that should show no change. With this setup, five ideas that had looked like improvements turned out to do nothing. The report lists all the ideas we tried and dropped, with their measured effect.
 
 ## Results
 
-**Final round (hidden instances, evaluation server).** All 8 instances returned valid solutions:
+Final round, 8 hidden instances, scores returned by the evaluation server (lower is better):
 
 | | P1 | P2 | P3 | P4 | P5 | P6 | P7 | P8 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | objective | 1,966,305 | 17,559,653 | 4,573,577 | 4,138,332 | 5,804,441 | 880,404 | 15,810,170 | 15,759,177 |
 
-**Preliminary hidden instances** were released after that round. Each row runs at the official time limit on 4 cores and shows the mean of 3 paired runs, with and without failure-aware LNS:
+The 6 hidden instances from the preliminary round were published afterwards, so we could rerun them locally at their official time limits. The table shows the average of 3 runs, without and with the failure-aware LNS:
 
-| # | blocks | bays | limit | without | with | Δ |
+| # | blocks | bays | time limit | without | with | change |
 |---|---:|---:|---:|---:|---:|---:|
-| 1 | 100 | 3 | 60 s | 11,280 | 11,280 | tie |
-| 2 | 150 | 2 | 120 s | 31,368 | 31,368 | tie |
-| 3 | 200 | 3 | 240 s | 77,657 | 75,087 | −3.31 % |
-| 4 | 150 | 3 | 480 s | 2,266,156 | 1,885,472 | −16.80 % |
-| 5 | 200 | 4 | 600 s | 9,695,290 | 8,353,875 | −13.84 % |
-| 6 | 250 | 3 | 900 s | 27,101,669 | 25,022,290 | −7.67 % |
-| | | | | **39,183,420** | **35,379,372** | **−9.71 %** |
+| 1 | 100 | 3 | 60 s | 11,280 | 11,280 | same |
+| 2 | 150 | 2 | 120 s | 31,368 | 31,368 | same |
+| 3 | 200 | 3 | 240 s | 77,657 | 75,087 | -3.31% |
+| 4 | 150 | 3 | 480 s | 2,266,156 | 1,885,472 | -16.80% |
+| 5 | 200 | 4 | 600 s | 9,695,290 | 8,353,875 | -13.84% |
+| 6 | 250 | 3 | 900 s | 27,101,669 | 25,022,290 | -7.67% |
+| total | | | | 39,183,420 | 35,379,372 | -9.71% |
 
-## Running it
+## Running the code
 
-Requires Python 3.12, the same version as the evaluation server.
+You need Python 3.12 (the version used on the evaluation server).
 
 ```bash
 pip install -r requirements.txt
 python run.py path/to/instance.json --timelimit 60 --out solution.json
 ```
 
-`run.py` calls the competition entry point `algorithm(prob_info, timelimit)` and checks the returned solution with the official feasibility checker. Competition instances are not redistributed here.
+`run.py` calls the competition entry point `algorithm(prob_info, timelimit)`, then checks the solution with the official checker and prints the objective. The competition instances belong to the organizers, so they are not included here.
 
-## Repository layout
+## Code structure
 
 ```
 myalgorithm.py          competition entry point
-run.py                  command-line runner and checker
+run.py                  runs one instance and checks the result
 _ogc/
-  driver.py             classifier, knob presets, time budgeting, safety tail
-  ogc_search.py         greedy construction and failure-aware LNS
-  ogc_kernels.py        Numba raster / bit-grid placement kernels
-  geo.py, feas.py       exact integer geometry and independent feasibility oracle
-  crane.py              crane-order constraint as a partial order
-  ogc_state.py          incremental solution state (O(1) insert/remove)
-  ogc_brkga.py          BRKGA over construction order
+  driver.py             instance profiling, parameter presets, time budget, safety checks
+  ogc_search.py         greedy construction and LNS
+  ogc_kernels.py        Numba grid and placement kernels
+  geo.py, feas.py       exact geometry and our own feasibility checker
+  crane.py              crane move ordering
+  ogc_state.py          solution state with fast insert and remove
+  ogc_brkga.py          genetic algorithm over construction order
   ogc_assign.py, ogc_guide.py, ogc_dayguide.py, ogc_globalguide.py
-                        CP-SAT / MIP relaxations and certified assignment bound
-  ogc_retime.py         CP-SAT retiming at frozen geometry
-  ogc_solve.py          multi-process island orchestration
-  ogc_fallback.py       guaranteed-feasible fallback
-  official_checker.py   organizers' feasibility checker (utils.py)
+                        CP-SAT and MIP guidance models, assignment lower bound
+  ogc_retime.py         CP-SAT re-timing with fixed positions
+  ogc_solve.py          parallel islands
+  ogc_fallback.py       always-feasible fallback
+  official_checker.py   feasibility checker provided by the organizers
 report/                 technical report
 ```
 
-About 10k lines of Python. The solver uses no dependencies beyond the competition's evaluation environment.
+The code is about 10,000 lines of Python and only uses packages available in the competition environment.
 
----
+## Credits
 
-Team *Issyk Cool*. Problem and checker © OGC 2026 Organizing Committee. Source code © the authors, all rights reserved.
+Team Issyk Cool. The problem statement and the official checker were provided by the OGC 2026 organizing committee. All rights to the solver code are reserved by the authors.
