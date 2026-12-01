@@ -22,7 +22,7 @@ $$
 
 $$
 Z_1 = \sum_{i \in N} \max\left(0,\ \mathrm{EXIT}_i - D_i\right), \qquad
-Z_2 = \max_{j_1 \neq j_2} \left| u_{j_1} \sum_{i \in N(j_1)} L_i \;-\; u_{j_2} \sum_{i \in N(j_2)} L_i \right|, \qquad
+Z_2 = \left\lceil \max_{j_1 \neq j_2} \left| u_{j_1} \sum_{i \in N(j_1)} L_i \;-\; u_{j_2} \sum_{i \in N(j_2)} L_i \right| \right\rceil, \qquad
 Z_3 = \sum_{j \in M} \sum_{i \in N(j)} \left( S_i^{\max} - S_{ij} \right)
 $$
 
